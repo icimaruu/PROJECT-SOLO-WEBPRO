@@ -232,9 +232,9 @@ Lalu restart server backend (`npm run start:dev` atau `node dist/main.js`).
 ## PEKAN 14: Deployment Aplikasi Web Full-Stack
 
 ### 1. URL Production (Deploy Proyek)
-- **Frontend (Vercel)**: `https://<nama-proyek-anda>.vercel.app` *(isi setelah deploy)*
-- **Backend API (Render)**: `https://<nama-api-anda>.onrender.com` *(isi setelah deploy)*
-- **Database Production**: Managed PostgreSQL (**Neon** / **Render PostgreSQL**)
+- **Frontend (Vercel)**: https://project-solo-webpro-frontend.vercel.app
+- **Backend API (Vercel Serverless)**: https://project-solo-webpro.vercel.app
+- **Database Production**: Managed PostgreSQL (**Neon** — `neondb`)
 
 ---
 
@@ -313,19 +313,37 @@ const API_URL = `${API_BASE_URL}/tasks`;
 
 ### 4. Konfigurasi CORS di Production
 
-Agar frontend (domain Vercel `https://*.vercel.app`) dapat berkomunikasi lintas origin dengan backend (domain Render `https://*.onrender.com`) tanpa CORS error:
-1. Environment variable `CORS_ORIGINS` di backend diisi dengan origin frontend production (tanpa trailing slash, misal `https://taskflow-webpro.vercel.app`).
-2. `src/main.ts` secara otomatis menormalkan `replace(/\/+$/, '')` pada setiap origin agar perbedaan tanda `/` di akhir URL tidak memicu error CORS.
-3. `allowedHeaders: ['Content-Type', 'Authorization']` dan `methods: [..., 'OPTIONS']` diaktifkan agar preflight request pada `POST /ai/parse-task` (yang mengirim header `Authorization: Bearer ...`) lolos tanpa hambatan.
+Agar frontend (`https://project-solo-webpro-frontend.vercel.app`) dapat berkomunikasi lintas origin dengan backend (`https://project-solo-webpro.vercel.app`) tanpa CORS error:
+1. Environment variable `CORS_ORIGINS` di project backend Vercel diisi `https://project-solo-webpro-frontend.vercel.app,http://localhost:5173` (tanpa trailing slash), lalu backend di-redeploy.
+2. `src/main.ts` dan `src/vercel.ts` menormalkan `replace(/\/+$/, '')` pada setiap origin agar perbedaan tanda `/` di akhir URL tidak memicu error CORS.
+3. `allowedHeaders: ['Content-Type', 'Authorization']` dan `methods: [..., 'OPTIONS']` diaktifkan agar preflight request pada `POST /ai/parse-task` lolos dan mengembalikan header `Access-Control-Allow-Origin: https://project-solo-webpro-frontend.vercel.app`.
 
 ---
 
-### 5. Laporan Akhir — Kendala & Titik Rawan Deployment
+### 5. Laporan Akhir — Kendala Nyata Saat Deploy & Analisis Akar Masalah
 
-1. **Kategori `Build / Platform` — Prisma Client & `EPERM` Windows vs Linux Cloud**:
-   - *Kendala & Diagnosis*: Saat menambahkan `prisma generate` di dalam script `build` lokal Windows sementara server backend masih aktif, muncul error `EPERM: operation not permitted, rename query_engine-windows.dll.node` karena file engine sedang dikunci proses Node yang berjalan. Di sisi lain, platform cloud (Render) membutuhkan `prisma generate` saat build agar `@prisma/client` sinkron dengan `schema.prisma`.
-   - *Solusi*: Memisahkan script di `package.json` menjadi `"build": "nest build"` untuk lokal, `"postinstall": "prisma generate"`, dan `"build:deploy": "prisma generate && nest build"` untuk build di cloud.
-2. **Kategori `Config / Karakteristik Platform` — Binding Host `0.0.0.0` & Cold Start**:
-   - Container cloud (Render/Railway) menginjeksikan port dinamis melalui `process.env.PORT` dan mewajibkan aplikasi listen di `0.0.0.0`. Selain itu, pada Render Free Tier, layanan yang idle mengalami *cold start* (~30–50 detik pada request pertama), sehingga timeout pemanggilan AI dinaikkan menjadi 30 detik.
-3. **Kategori `Config / CORS` — Trailing Slash pada Origin**:
-   - Menulis `CORS_ORIGINS="https://app.vercel.app/"` (dengan `/` di akhir) secara default akan ditolak browser karena header `Origin` tidak pernah menyertakan trailing slash. Dimitiigasi dengan normalisasi `.replace(/\/+$/, '')` di `src/main.ts`.
+1. **Kategori `Karakteristik Platform` — Verifikasi Kartu Kredit di Render**:
+   - *Kendala & Diagnosis*: Saat mencoba deploy backend NestJS ke Render Free Tier, platform mewajibkan penambahan kartu kredit untuk verifikasi akun baru.
+   - *Solusi*: Mengalihkan deployment backend ke **Vercel Serverless** (100% gratis tanpa kartu kredit) dengan membuat adapter `src/vercel.ts` + `api/index.js` serta menambahkan `binaryTargets = ["native", "rhel-openssl-3.0.x"]` pada `prisma/schema.prisma` agar Prisma Client kompatibel dengan runtime Linux Vercel.
+2. **Kategori `Build / Konfigurasi Platform` — Output Directory & Bundling Serverless di Vercel**:
+   - *Kendala & Diagnosis*: Deployment backend pertama di Vercel gagal setelah `prisma generate && nest build` selesai, karena preset `Other` pada Vercel mewajibkan keberadaan folder `outputDirectory` (`public`) serta memastikan hasil build `dist/**` dan `prisma/**` ikut ter-bundle ke serverless function.
+   - *Solusi*: Menambahkan `public/.gitkeep` serta konfigurasi `"outputDirectory": "public"` dan `"functions": { "api/index.js": { "includeFiles": "{dist/**,prisma/**}" } }` di `vercel.json`.
+3. **Kategori `Config / CORS` — Header `Access-Control-Allow-Origin` Kosong Sebelum Redeploy**:
+   - *Kendala & Diagnosis*: Setelah frontend (`project-solo-webpro-frontend.vercel.app`) dan backend (`project-solo-webpro.vercel.app`) sama-sama live, frontend menampilkan peringatan gagal terhubung ke backend. Saat dicek dengan request lintas origin (`GET /tasks`), backend sebenarnya merespons `200 OK`, namun header `Access-Control-Allow-Origin` bernilai `null` karena `CORS_ORIGINS` belum diperbarui & di-redeploy.
+   - *Solusi*: Memperbarui `CORS_ORIGINS` di Vercel Backend menjadi `https://project-solo-webpro-frontend.vercel.app,http://localhost:5173` lalu melakukan **Redeploy**. Setelah itu, komunikasi lintas origin (CRUD & fitur AI) berjalan lancar tanpa error.
+
+---
+
+### 6. Dokumentasi Screenshot Production Pekan 14
+
+#### a. Dashboard Production Deployment di Vercel (`Ready`)
+![Deployment Production Vercel](docs/screenshots/image-7.png)
+
+#### b. Fitur Asisten AI (Gemini) Berfungsi Live di Domain Production
+![Fitur AI Live di Production](docs/screenshots/image-8.png)
+
+#### c. Aplikasi TaskFlow Live di Production (CRUD Tersimpan)
+![Aplikasi Live di Production](docs/screenshots/image-9.png)
+
+#### d. Verifikasi Tabel & Data Permanen di Neon PostgreSQL Production
+![Database Production Neon PostgreSQL](docs/screenshots/image-10.png)
