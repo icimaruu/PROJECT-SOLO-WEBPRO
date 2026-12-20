@@ -1,6 +1,12 @@
 {
   "version": 2,
   "buildCommand": "npm run build:deploy",
+  "outputDirectory": "public",
+  "functions": {
+    "api/index.js": {
+      "includeFiles": "{dist/**,prisma/**}"
+    }
+  },
   "rewrites": [
     {
       "source": "/(.*)",
