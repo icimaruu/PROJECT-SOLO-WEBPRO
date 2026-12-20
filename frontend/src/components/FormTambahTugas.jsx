@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import { formatTanggalIndo, validasiFormTugas } from '../utils/taskUtils';
 
+const AI_PARSE_URL = 'http://localhost:3000/ai/parse-task';
+const SESSION_TOKEN = 'taskflow-student-session-token';
+
 function FormTambahTugas({ onTambahTugas, onGantiHalaman }) {
   const [judul, setJudul] = useState('');
   const [mataKuliah, setMataKuliah] = useState('');
@@ -11,6 +14,70 @@ function FormTambahTugas({ onTambahTugas, onGantiHalaman }) {
   const [jam, setJam] = useState('23:59');
   const [deskripsi, setDeskripsi] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+
+  // State khusus Asisten AI (Human-in-the-Loop)
+  const [teksAi, setTeksAi] = useState('');
+  const [loadingAi, setLoadingAi] = useState(false);
+  const [errorAi, setErrorAi] = useState('');
+  const [infoAi, setInfoAi] = useState('');
+  const [warningsAi, setWarningsAi] = useState([]);
+
+  const handleGenerateDrafAi = async () => {
+    setErrorAi('');
+    setInfoAi('');
+    setWarningsAi([]);
+
+    if (!teksAi.trim() || teksAi.trim().length < 5) {
+      setErrorAi('Masukkan deskripsi teks bebas minimal 5 karakter sebelum menggunakan AI.');
+      return;
+    }
+
+    try {
+      setLoadingAi(true);
+      const res = await fetch(AI_PARSE_URL, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${SESSION_TOKEN}`,
+        },
+        body: JSON.stringify({ text: teksAi.trim() }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const pesanError = Array.isArray(data.message)
+          ? data.message.join(', ')
+          : data.message || `Gagal memproses AI (HTTP ${res.status}).`;
+        throw new Error(pesanError);
+      }
+
+      // Human-in-the-Loop: HANYA mengisi draf form, TIDAK langsung menyimpan ke database
+      const { draft, warnings = [], provider } = data;
+      if (draft) {
+        setJudul(draft.judul || '');
+        setMataKuliah(draft.mataKuliah || '');
+        setKategori(draft.kategori || 'Individu');
+        setPrioritas(draft.prioritas || 'Medium');
+        setStatus(draft.status || 'Pending');
+        setTenggat(draft.tenggat || '');
+        setJam(draft.jam || '23:59');
+        setDeskripsi(draft.deskripsi || '');
+        setErrorMsg('');
+        setWarningsAi(warnings);
+        setInfoAi(
+          `Draf berhasil diisi oleh AI (${provider || 'LLM'}). Silakan periksa kembali seluruh field sebelum menekan tombol "Tambah" untuk menyimpan ke database.`
+        );
+      }
+    } catch (err) {
+      setErrorAi(
+        err instanceof Error
+          ? err.message
+          : 'Terjadi kesalahan saat menghubungi layanan AI backend.'
+      );
+    } finally {
+      setLoadingAi(false);
+    }
+  };
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -85,6 +152,80 @@ function FormTambahTugas({ onTambahTugas, onGantiHalaman }) {
 
       <div className="row justify-content-center">
         <div className="col-12 col-lg-8">
+          {/* Panel Asisten AI (Human-in-the-Loop) */}
+          <div className="card shadow-sm border-primary-subtle mb-4">
+            <div className="card-header bg-primary-subtle text-primary py-3 border-bottom d-flex align-items-center justify-content-between">
+              <div className="d-flex align-items-center gap-2">
+                <i className="bi bi-stars fs-5"></i>
+                <h5 className="card-title mb-0 fw-bold">
+                  Asisten AI: Ubah Teks Bebas Jadi Draf Tugas
+                </h5>
+              </div>
+              <span className="badge bg-primary">Human-in-the-Loop</span>
+            </div>
+            <div className="card-body p-4">
+              <p className="text-muted small mb-2">
+                Tempel instruksi tugas dari dosen atau catatan bebas Anda. AI akan mengekstraknya menjadi <strong>draf formulir</strong> di bawah ini (tidak langsung tersimpan ke database sebelum Anda mengonfirmasi).
+              </p>
+              <div className="mb-3">
+                <textarea
+                  className="form-control"
+                  id="aiFreeText"
+                  rows="3"
+                  placeholder="Contoh: Kerjakan laporan praktikum Basis Data Lanjut tentang index query, dikumpulkan 25 Desember 2026 jam 21.00, prioritas tinggi."
+                  value={teksAi}
+                  onChange={(e) => setTeksAi(e.target.value)}
+                  disabled={loadingAi}
+                />
+              </div>
+
+              {errorAi && (
+                <div className="alert alert-danger py-2 small mb-3" role="alert">
+                  <i className="bi bi-exclamation-triangle-fill me-2"></i>
+                  {errorAi}
+                </div>
+              )}
+
+              {infoAi && (
+                <div className="alert alert-info py-2 small mb-3" role="status">
+                  <i className="bi bi-info-circle-fill me-2"></i>
+                  {infoAi}
+                  {warningsAi.length > 0 && (
+                    <ul className="mb-0 mt-1 ps-3">
+                      {warningsAi.map((w, idx) => (
+                        <li key={idx}>{w}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+
+              <div className="d-flex justify-content-end">
+                <button
+                  type="button"
+                  onClick={handleGenerateDrafAi}
+                  disabled={loadingAi}
+                  className="btn btn-outline-primary btn-sm px-3 fw-semibold d-inline-flex align-items-center gap-2"
+                >
+                  {loadingAi ? (
+                    <>
+                      <span
+                        className="spinner-border spinner-border-sm"
+                        role="status"
+                        aria-hidden="true"
+                      ></span>
+                      Memproses dengan AI...
+                    </>
+                  ) : (
+                    <>
+                      <i className="bi bi-magic"></i> Generate Draf dengan AI
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+
           <div className="card shadow-sm border-0">
             <div className="card-header bg-white py-3 border-bottom d-flex align-items-center gap-2">
               <i className="bi bi-pencil-square text-primary fs-5"></i>

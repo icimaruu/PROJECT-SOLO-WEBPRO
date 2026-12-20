@@ -3,9 +3,10 @@ import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { PrismaModule } from './prisma/prisma.module';
 import { TaskModule } from './task/task.module';
+import { AiModule } from './ai/ai.module';
 
 @Module({
-  imports: [PrismaModule, TaskModule],
+  imports: [PrismaModule, TaskModule, AiModule],
   controllers: [AppController],
   providers: [AppService],
 })
