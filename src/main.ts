@@ -11,14 +11,23 @@ try {
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
-  // Izinkan akses dari Frontend Vite dev (5173) dan preview produksi (4173)
+  // Konfigurasi CORS dinamis melalui environment variable CORS_ORIGINS (comma-separated)
+  // Fallback ke localhost dev (5173) & preview (4173) untuk pengembangan lokal
+  const rawOrigins =
+    process.env.CORS_ORIGINS || 'http://localhost:5173,http://localhost:4173';
+  const allowedOrigins = rawOrigins
+    .split(',')
+    .map((o) => o.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+
   app.enableCors({
-    origin: ['http://localhost:5173', 'http://localhost:4173'],
+    origin: allowedOrigins,
     methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],
     credentials: true,
   });
 
-  await app.listen(process.env.PORT || 3000);
+  const port = Number(process.env.PORT) || 3000;
+  await app.listen(port, '0.0.0.0');
 }
 bootstrap();

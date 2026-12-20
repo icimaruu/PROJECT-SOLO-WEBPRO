@@ -1,4 +1,4 @@
-# TaskFlow - Fullstack Manajemen Tugas Kuliah (BAB 10, BAB 12 & BAB 13)
+# TaskFlow - Fullstack Manajemen Tugas Kuliah (BAB 10, BAB 12, PEKAN 13 & PEKAN 14)
 
 ## Informasi Proyek
 
@@ -226,3 +226,106 @@ GEMINI_API_KEY="AIzaSy..."
 # GROQ_API_KEY="gsk_..."
 ```
 Lalu restart server backend (`npm run start:dev` atau `node dist/main.js`).
+
+---
+
+## PEKAN 14: Deployment Aplikasi Web Full-Stack
+
+### 1. URL Production (Deploy Proyek)
+- **Frontend (Vercel)**: `https://<nama-proyek-anda>.vercel.app` *(isi setelah deploy)*
+- **Backend API (Render)**: `https://<nama-api-anda>.onrender.com` *(isi setelah deploy)*
+- **Database Production**: Managed PostgreSQL (**Neon** / **Render PostgreSQL**)
+
+---
+
+### 2. Audit Konfigurasi (Sebelum vs Sesudah)
+
+Sebelum deployment ke production, dilakukan audit terhadap seluruh nilai *hard-coded* di kode frontend maupun backend:
+
+| Nilai yang Diaudit | Lokasi File | Sebelum (Hard-coded) | Sesudah (Environment Variable) |
+| :--- | :--- | :--- | :--- |
+| URL Backend Tasks | `frontend/src/App.jsx` | `'http://localhost:3000/tasks'` | `import.meta.env.VITE_API_BASE_URL` |
+| URL Backend AI | `frontend/src/components/FormTambahTugas.jsx` | `'http://localhost:3000/ai/parse-task'` | `import.meta.env.VITE_API_BASE_URL` |
+| Token Sesi AI | `frontend/src/components/FormTambahTugas.jsx` | `'taskflow-student-session-token'` | `import.meta.env.VITE_AI_AUTH_TOKEN` |
+| CORS Allowed Origin | `src/main.ts` | `['http://localhost:5173', 'http://localhost:4173']` | `process.env.CORS_ORIGINS` (comma-separated) |
+| Port & Host Server | `src/main.ts` | `app.listen(3000)` | `app.listen(Number(process.env.PORT) \|\| 3000, '0.0.0.0')` |
+| Connection String DB | `prisma/schema.prisma` | *(sudah env)* | `process.env.DATABASE_URL` |
+| API Key Provider AI | `src/ai/ai.service.ts` | *(sudah env)* | `process.env.GEMINI_API_KEY` / `GROQ_API_KEY` |
+
+#### Contoh Potongan Kode Sebelum vs Sesudah
+
+**Backend (`src/main.ts`)**
+```ts
+// SEBELUM (hard-coded localhost & port)
+app.enableCors({
+  origin: ['http://localhost:5173', 'http://localhost:4173'],
+  methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+  credentials: true,
+});
+await app.listen(3000);
+
+// SESUDAH (dinamis via environment variable + bind 0.0.0.0 untuk container cloud)
+const rawOrigins =
+  process.env.CORS_ORIGINS || 'http://localhost:5173,http://localhost:4173';
+const allowedOrigins = rawOrigins
+  .split(',')
+  .map((o) => o.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
+
+app.enableCors({
+  origin: allowedOrigins,
+  methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+  credentials: true,
+});
+const port = Number(process.env.PORT) || 3000;
+await app.listen(port, '0.0.0.0');
+```
+
+**Frontend (`frontend/src/App.jsx`)**
+```js
+// SEBELUM
+const API_URL = 'http://localhost:3000/tasks';
+
+// SESUDAH
+const API_BASE_URL = (
+  import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000'
+).replace(/\/+$/, '');
+const API_URL = `${API_BASE_URL}/tasks`;
+```
+
+**Risiko bila konfigurasi rahasia / hard-coded tertinggal di repositori publik:**
+1. **Penyalahgunaan Kuota & Biaya (`GEMINI_API_KEY` / `GROQ_API_KEY`)**: Bot pemindai GitHub dapat mencuri API key dalam hitungan menit, menghabiskan kuota, atau menimbulkan tagihan tak terduga.
+2. **Kebocoran & Pengambilalihan Database (`DATABASE_URL`)**: Kredensial PostgreSQL yang terekspos memungkinkan pihak luar membaca, mengubah, atau menghapus seluruh data production.
+3. **Bypass Proteksi Endpoint (`AI_AUTH_TOKEN`)**: Token yang tertulis tetap di repo publik memudahkan orang lain mengakses endpoint AI secara tidak sah.
+4. **Aplikasi Gagal di Production (`localhost:3000`)**: URL hard-coded menyebabkan frontend yang sudah live tetap mencoba memanggil `localhost` milik komputer pengguna, bukan server backend production.
+
+---
+
+### 3. Database Production & Perbedaan Migrasi
+
+- **Managed Database**: Menggunakan **Neon PostgreSQL** (serverless managed PostgreSQL dengan SSL `sslmode=require` melalui `DATABASE_URL`).
+- **Perbedaan Migrasi Lokal vs Production**:
+  - **Pengembangan Lokal (`npx prisma migrate dev`)**: Bersifat interaktif, membuat file SQL migrasi baru dari perubahan `schema.prisma`, menggunakan *shadow database*, dan dapat me-reset database bila terjadi *drift*. **Berbahaya jika dijalankan di production** karena berpotensi menghapus data pengguna.
+  - **Lingkungan Production (`npx prisma migrate deploy`)**: Bersifat non-interaktif, hanya mengeksekusi file migrasi yang sudah di-commit di folder `prisma/migrations/` secara berurutan, dan **tidak pernah** me-reset database. Dikonfigurasi pada script `npm run start:deploy` (`npx prisma migrate deploy && node dist/main`).
+
+---
+
+### 4. Konfigurasi CORS di Production
+
+Agar frontend (domain Vercel `https://*.vercel.app`) dapat berkomunikasi lintas origin dengan backend (domain Render `https://*.onrender.com`) tanpa CORS error:
+1. Environment variable `CORS_ORIGINS` di backend diisi dengan origin frontend production (tanpa trailing slash, misal `https://taskflow-webpro.vercel.app`).
+2. `src/main.ts` secara otomatis menormalkan `replace(/\/+$/, '')` pada setiap origin agar perbedaan tanda `/` di akhir URL tidak memicu error CORS.
+3. `allowedHeaders: ['Content-Type', 'Authorization']` dan `methods: [..., 'OPTIONS']` diaktifkan agar preflight request pada `POST /ai/parse-task` (yang mengirim header `Authorization: Bearer ...`) lolos tanpa hambatan.
+
+---
+
+### 5. Laporan Akhir — Kendala & Titik Rawan Deployment
+
+1. **Kategori `Build / Platform` — Prisma Client & `EPERM` Windows vs Linux Cloud**:
+   - *Kendala & Diagnosis*: Saat menambahkan `prisma generate` di dalam script `build` lokal Windows sementara server backend masih aktif, muncul error `EPERM: operation not permitted, rename query_engine-windows.dll.node` karena file engine sedang dikunci proses Node yang berjalan. Di sisi lain, platform cloud (Render) membutuhkan `prisma generate` saat build agar `@prisma/client` sinkron dengan `schema.prisma`.
+   - *Solusi*: Memisahkan script di `package.json` menjadi `"build": "nest build"` untuk lokal, `"postinstall": "prisma generate"`, dan `"build:deploy": "prisma generate && nest build"` untuk build di cloud.
+2. **Kategori `Config / Karakteristik Platform` — Binding Host `0.0.0.0` & Cold Start**:
+   - Container cloud (Render/Railway) menginjeksikan port dinamis melalui `process.env.PORT` dan mewajibkan aplikasi listen di `0.0.0.0`. Selain itu, pada Render Free Tier, layanan yang idle mengalami *cold start* (~30–50 detik pada request pertama), sehingga timeout pemanggilan AI dinaikkan menjadi 30 detik.
+3. **Kategori `Config / CORS` — Trailing Slash pada Origin**:
+   - Menulis `CORS_ORIGINS="https://app.vercel.app/"` (dengan `/` di akhir) secara default akan ditolak browser karena header `Origin` tidak pernah menyertakan trailing slash. Dimitiigasi dengan normalisasi `.replace(/\/+$/, '')` di `src/main.ts`.

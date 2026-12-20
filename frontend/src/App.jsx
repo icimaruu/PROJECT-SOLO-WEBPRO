@@ -8,7 +8,10 @@ import { filterDaftarTugas, hitungRingkasanTugas } from './utils/taskUtils';
 import { useDebounce } from './hooks/useDebounce';
 import './App.css';
 
-const API_URL = 'http://localhost:3000/tasks';
+const API_BASE_URL = (
+  import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000'
+).replace(/\/+$/, '');
+const API_URL = `${API_BASE_URL}/tasks`;
 const ITEMS_PER_PAGE = 5;
 
 function App() {
@@ -35,7 +38,7 @@ function App() {
       const data = await res.json();
       setDaftarTugas(data);
     } catch {
-      setErrorApi('Tidak dapat terhubung ke Backend (http://localhost:3000). Pastikan server NestJS aktif.');
+      setErrorApi(`Tidak dapat terhubung ke Backend (${API_BASE_URL}). Pastikan server NestJS aktif.`);
     } finally {
       setLoading(false);
     }
@@ -55,7 +58,7 @@ function App() {
       } catch {
         if (aktif) {
           setErrorApi(
-            'Tidak dapat terhubung ke Backend (http://localhost:3000). Pastikan server NestJS aktif.'
+            `Tidak dapat terhubung ke Backend (${API_BASE_URL}). Pastikan server NestJS aktif.`
           );
         }
       } finally {

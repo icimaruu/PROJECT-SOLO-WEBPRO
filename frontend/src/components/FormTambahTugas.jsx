@@ -1,8 +1,12 @@
 import { useState } from 'react';
 import { formatTanggalIndo, validasiFormTugas } from '../utils/taskUtils';
 
-const AI_PARSE_URL = 'http://localhost:3000/ai/parse-task';
-const SESSION_TOKEN = 'taskflow-student-session-token';
+const API_BASE_URL = (
+  import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000'
+).replace(/\/+$/, '');
+const AI_PARSE_URL = `${API_BASE_URL}/ai/parse-task`;
+const SESSION_TOKEN =
+  import.meta.env.VITE_AI_AUTH_TOKEN || 'taskflow-student-session-token';
 
 function FormTambahTugas({ onTambahTugas, onGantiHalaman }) {
   const [judul, setJudul] = useState('');
