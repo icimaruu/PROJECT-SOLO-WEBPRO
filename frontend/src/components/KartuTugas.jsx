@@ -1,4 +1,6 @@
-function KartuTugas({
+import { memo } from 'react';
+
+const KartuTugas = memo(function KartuTugas({
   tugas,
   index,
   mode = 'tabel-lengkap',
@@ -130,6 +132,6 @@ function KartuTugas({
       </td>
     </tr>
   );
-}
+});
 
 export default KartuTugas;

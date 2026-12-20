@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { formatTanggalIndo, validasiFormTugas } from '../utils/taskUtils';
 
 function FormTambahTugas({ onTambahTugas, onGantiHalaman }) {
   const [judul, setJudul] = useState('');
@@ -11,20 +12,11 @@ function FormTambahTugas({ onTambahTugas, onGantiHalaman }) {
   const [deskripsi, setDeskripsi] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
-  const formatTanggalIndo = (isoDate) => {
-    if (!isoDate) return '';
-    const bulan = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
-      'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
-    ];
-    const [tahun, bln, tgl] = isoDate.split('-');
-    return `${parseInt(tgl, 10)} ${bulan[parseInt(bln, 10) - 1]} ${tahun}`;
-  };
-
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (!judul.trim() || !mataKuliah || !tenggat) {
-      setErrorMsg('Nama tugas, mata kuliah, dan tenggat waktu wajib diisi.');
+    const hasilValidasi = validasiFormTugas({ judul, mataKuliah, tenggat });
+    if (!hasilValidasi.valid) {
+      setErrorMsg(hasilValidasi.errors.join(' '));
       return;
     }
 

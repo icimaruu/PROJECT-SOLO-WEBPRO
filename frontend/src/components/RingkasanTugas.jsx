@@ -1,13 +1,14 @@
-function RingkasanTugas({ daftarTugas }) {
-  const totalTugas = daftarTugas.length;
-  const sedangBerjalan = daftarTugas.filter((t) => t.status === 'In Progress').length;
-  const tugasSelesai = daftarTugas.filter((t) => t.status === 'Completed').length;
-  const prioritasTinggi = daftarTugas.filter(
-    (t) => t.prioritas === 'High' && t.status !== 'Completed'
-  ).length;
+import { memo, useMemo } from 'react';
+import { hitungRingkasanTugas } from '../utils/taskUtils';
 
-  const persentaseSelesai =
-    totalTugas > 0 ? Math.round((tugasSelesai / totalTugas) * 100) : 0;
+const RingkasanTugas = memo(function RingkasanTugas({ daftarTugas }) {
+  const {
+    totalTugas,
+    sedangBerjalan,
+    tugasSelesai,
+    prioritasTinggi,
+    persentaseSelesai,
+  } = useMemo(() => hitungRingkasanTugas(daftarTugas), [daftarTugas]);
 
   return (
     <div className="row g-3 mb-4">
@@ -85,6 +86,6 @@ function RingkasanTugas({ daftarTugas }) {
       </div>
     </div>
   );
-}
+});
 
 export default RingkasanTugas;

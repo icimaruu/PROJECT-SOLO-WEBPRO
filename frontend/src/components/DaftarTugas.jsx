@@ -1,6 +1,7 @@
+import { memo } from 'react';
 import KartuTugas from './KartuTugas';
 
-function DaftarTugas({
+const DaftarTugas = memo(function DaftarTugas({
   daftarTugas,
   mode = 'tabel-lengkap',
   onToggleStatus,
@@ -57,6 +58,6 @@ function DaftarTugas({
       </table>
     </div>
   );
-}
+});
 
 export default DaftarTugas;

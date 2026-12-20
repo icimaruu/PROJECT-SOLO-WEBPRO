@@ -1,12 +1,15 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import Header from './components/Header';
 import RingkasanTugas from './components/RingkasanTugas';
 import DaftarTugas from './components/DaftarTugas';
 import FormTambahTugas from './components/FormTambahTugas';
 import Footer from './components/Footer';
+import { filterDaftarTugas, hitungRingkasanTugas } from './utils/taskUtils';
+import { useDebounce } from './hooks/useDebounce';
 import './App.css';
 
 const API_URL = 'http://localhost:3000/tasks';
+const ITEMS_PER_PAGE = 5;
 
 function App() {
   const [daftarTugas, setDaftarTugas] = useState([]);
@@ -16,10 +19,14 @@ function App() {
   const [kataKunci, setKataKunci] = useState('');
   const [filterMatkul, setFilterMatkul] = useState('Semua');
   const [filterPrioritas, setFilterPrioritas] = useState('Semua');
+  const [batasTampil, setBatasTampil] = useState(ITEMS_PER_PAGE);
   const [tugasDetail, setTugasDetail] = useState(null);
 
+  // Optimisasi 1: Debouncing input pencarian (300ms) agar tidak filter di setiap ketikan
+  const kataKunciDebounced = useDebounce(kataKunci, 300);
+
   // 1. READ ALL: Ambil data tugas dari Backend NestJS + Prisma
-  const fetchTugas = async () => {
+  const fetchTugas = useCallback(async () => {
     try {
       setLoading(true);
       setErrorApi('');
@@ -27,19 +34,44 @@ function App() {
       if (!res.ok) throw new Error('Gagal mengambil data dari server');
       const data = await res.json();
       setDaftarTugas(data);
-    } catch (err) {
+    } catch {
       setErrorApi('Tidak dapat terhubung ke Backend (http://localhost:3000). Pastikan server NestJS aktif.');
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    fetchTugas();
+    let aktif = true;
+    const muatDataAwal = async () => {
+      try {
+        const res = await fetch(API_URL);
+        if (!res.ok) throw new Error('Gagal mengambil data dari server');
+        const data = await res.json();
+        if (aktif) {
+          setDaftarTugas(data);
+          setErrorApi('');
+        }
+      } catch {
+        if (aktif) {
+          setErrorApi(
+            'Tidak dapat terhubung ke Backend (http://localhost:3000). Pastikan server NestJS aktif.'
+          );
+        }
+      } finally {
+        if (aktif) {
+          setLoading(false);
+        }
+      }
+    };
+    muatDataAwal();
+    return () => {
+      aktif = false;
+    };
   }, []);
 
   // 2. CREATE: Tambah tugas baru ke PostgreSQL via POST /tasks
-  const handleTambahTugas = async (tugasBaru) => {
+  const handleTambahTugas = useCallback(async (tugasBaru) => {
     try {
       const res = await fetch(API_URL, {
         method: 'POST',
@@ -50,13 +82,13 @@ function App() {
       const created = await res.json();
       setDaftarTugas((prev) => [created, ...prev]);
       setHalamanAktif('tugas');
-    } catch (err) {
+    } catch {
       alert('Gagal menambahkan tugas ke database.');
     }
-  };
+  }, []);
 
   // 3. UPDATE: Ubah status selesai/belum via PATCH /tasks/:id
-  const handleToggleStatus = async (id) => {
+  const handleToggleStatus = useCallback(async (id) => {
     const target = daftarTugas.find((t) => t.id === id);
     if (!target) return;
 
@@ -72,44 +104,56 @@ function App() {
       setDaftarTugas((prev) =>
         prev.map((item) => (item.id === id ? updated : item))
       );
-    } catch (err) {
+    } catch {
       alert('Gagal mengubah status tugas.');
     }
-  };
+  }, [daftarTugas]);
 
   // 4. DELETE: Hapus tugas dari PostgreSQL via DELETE /tasks/:id
-  const handleHapusTugas = async (id) => {
+  const handleHapusTugas = useCallback(async (id) => {
     try {
       const res = await fetch(`${API_URL}/${id}`, {
         method: 'DELETE',
       });
       if (!res.ok) throw new Error('Gagal menghapus tugas');
       setDaftarTugas((prev) => prev.filter((item) => item.id !== id));
-    } catch (err) {
+    } catch {
       alert('Gagal menghapus tugas.');
     }
-  };
+  }, []);
 
-  const resetFilter = () => {
+  const handleLihatDetail = useCallback((tugas) => {
+    setTugasDetail(tugas);
+  }, []);
+
+  const resetFilter = useCallback(() => {
     setKataKunci('');
     setFilterMatkul('Semua');
     setFilterPrioritas('Semua');
-  };
+    setBatasTampil(ITEMS_PER_PAGE);
+  }, []);
 
-  const tugasTerfilter = daftarTugas.filter((item) => {
-    const cocokCari =
-      item.judul.toLowerCase().includes(kataKunci.toLowerCase()) ||
-      item.deskripsi.toLowerCase().includes(kataKunci.toLowerCase());
-    const cocokMatkul =
-      filterMatkul === 'Semua' || item.mataKuliah === filterMatkul;
-    const cocokPrioritas =
-      filterPrioritas === 'Semua' || item.prioritas === filterPrioritas;
-    return cocokCari && cocokMatkul && cocokPrioritas;
-  });
+  // Optimisasi 2: useMemo untuk menghindari komputasi filter & slice ulang berlebihan
+  const tugasTerfilter = useMemo(
+    () =>
+      filterDaftarTugas(daftarTugas, {
+        kataKunci: kataKunciDebounced,
+        filterMatkul,
+        filterPrioritas,
+      }),
+    [daftarTugas, kataKunciDebounced, filterMatkul, filterPrioritas]
+  );
 
-  const totalSelesai = daftarTugas.filter((t) => t.status === 'Completed').length;
-  const persentaseProgres =
-    daftarTugas.length > 0 ? Math.round((totalSelesai / daftarTugas.length) * 100) : 0;
+  // Optimisasi 3: Pagination / Load More agar tidak merender seluruh baris sekaligus
+  const tugasDitampilkan = useMemo(
+    () => tugasTerfilter.slice(0, batasTampil),
+    [tugasTerfilter, batasTampil]
+  );
+
+  const tugasDashboard = useMemo(() => daftarTugas.slice(0, 4), [daftarTugas]);
+
+  const { tugasSelesai: totalSelesai, persentaseSelesai: persentaseProgres } =
+    useMemo(() => hitungRingkasanTugas(daftarTugas), [daftarTugas]);
 
   if (halamanAktif === 'login') {
     return (
@@ -299,7 +343,7 @@ function App() {
                     {loading ? (
                       <div className="text-center py-5 text-muted">Memuat data dari server...</div>
                     ) : (
-                      <DaftarTugas daftarTugas={daftarTugas.slice(0, 4)} mode="dashboard" />
+                      <DaftarTugas daftarTugas={tugasDashboard} mode="dashboard" />
                     )}
                   </div>
 
@@ -412,7 +456,10 @@ function App() {
                       className="form-control border-start-0 ps-0"
                       placeholder="Cari nama tugas atau materi..."
                       value={kataKunci}
-                      onChange={(e) => setKataKunci(e.target.value)}
+                      onChange={(e) => {
+                        setKataKunci(e.target.value);
+                        setBatasTampil(ITEMS_PER_PAGE);
+                      }}
                     />
                   </div>
                 </div>
@@ -420,7 +467,10 @@ function App() {
                   <select
                     className="form-select"
                     value={filterMatkul}
-                    onChange={(e) => setFilterMatkul(e.target.value)}
+                    onChange={(e) => {
+                      setFilterMatkul(e.target.value);
+                      setBatasTampil(ITEMS_PER_PAGE);
+                    }}
                   >
                     <option value="Semua">Semua Mata Kuliah</option>
                     <option value="Pemrograman Web">Pemrograman Web</option>
@@ -433,7 +483,10 @@ function App() {
                   <select
                     className="form-select"
                     value={filterPrioritas}
-                    onChange={(e) => setFilterPrioritas(e.target.value)}
+                    onChange={(e) => {
+                      setFilterPrioritas(e.target.value);
+                      setBatasTampil(ITEMS_PER_PAGE);
+                    }}
                   >
                     <option value="Semua">Semua Prioritas</option>
                     <option value="High">High Priority</option>
@@ -467,18 +520,29 @@ function App() {
                 <div className="text-center py-5 text-muted">Memuat data dari server...</div>
               ) : (
                 <DaftarTugas
-                  daftarTugas={tugasTerfilter}
+                  daftarTugas={tugasDitampilkan}
                   mode="tabel-lengkap"
                   onToggleStatus={handleToggleStatus}
                   onHapusTugas={handleHapusTugas}
-                  onLihatDetail={(tugas) => setTugasDetail(tugas)}
+                  onLihatDetail={handleLihatDetail}
                 />
               )}
 
-              <div className="card-footer bg-white py-3 border-top">
+              <div className="card-footer bg-white py-3 border-top d-flex flex-column flex-sm-row justify-content-between align-items-center gap-2">
                 <small className="text-muted">
-                  Menampilkan {tugasTerfilter.length} dari {daftarTugas.length} entri data tugas
+                  Menampilkan {tugasDitampilkan.length} dari {tugasTerfilter.length} tugas terfilter
+                  (Total database: {daftarTugas.length})
                 </small>
+                {batasTampil < tugasTerfilter.length && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-primary"
+                    onClick={() => setBatasTampil((prev) => prev + ITEMS_PER_PAGE)}
+                  >
+                    <i className="bi bi-arrow-down-circle me-1"></i>
+                    Muat Lebih Banyak ({tugasTerfilter.length - batasTampil} tersisa)
+                  </button>
+                )}
               </div>
             </div>
           </div>
